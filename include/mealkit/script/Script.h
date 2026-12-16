@@ -35,7 +35,8 @@ struct Limits {
 
 // What a script may do. A blank function does nothing
 struct Api {
-    std::function<void(std::string_view)> log;
+    using LogFn = std::function<void(std::string_view)>;
+    LogFn log;
     std::function<void(std::string_view kind)> playFeedback;
     std::function<void(std::string_view name, Vec3 position, f32 strength)> playEffect;
 };

@@ -116,6 +116,7 @@ Runtime::Runtime(Api api, Limits limits) : m(std::make_unique<Impl>()) {
     m->api = std::move(api);
     m->limits = limits;
     if (g_runtimeUsers++ == 0) {
+        wasm_runtime_set_log_level(WASM_LOG_LEVEL_ERROR); // "memory override" warnings fire for every module that declares a smaller maximum
         wasm_runtime_init();
         wasm_runtime_register_natives("mk", g_natives, static_cast<uint32_t>(sizeof g_natives / sizeof g_natives[0]));
     }
@@ -202,10 +203,11 @@ std::vector<ScriptInfo> Runtime::scripts() const {
 
 u32 loadAssetScripts(Runtime& runtime) {
     u32 loaded = 0;
-    const std::string folder = platform::assetFilePath("scripts");
-    for (const std::string& file : platform::listFiles(folder, ".wasm")) {
+    const std::string folder = findAssetFile("scripts"); // a pack's folder, or the project's assets/scripts on disk
+    if (folder.empty()) return 0;
+    for (const std::string& file : listFiles(folder, ".wasm")) {
         std::string bytes, error;
-        if (!platform::readTextFile(folder + "/" + file, bytes) || !runtime.load(file, bytes.data(), bytes.size(), error))
+        if (!readTextFile(folder + "/" + file, bytes) || !runtime.load(file, bytes.data(), bytes.size(), error))
             MEALKIT_WARN("script %s didn't load: %s", file.c_str(), error.empty() ? "can't read it" : error.c_str());
         else
             ++loaded;

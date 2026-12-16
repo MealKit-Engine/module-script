@@ -14,4 +14,21 @@ Api feedbackApi(feedback::Player& player);
 // Routes the player's tick events to the runtime's scripts
 void listenTo(feedback::Player& player, Runtime& runtime);
 
+// What a game does with scripts, in one object: a runtime wired to the feedback player, with every assets/scripts/*.wasm (the game's and its mods')
+// loaded. Make it after the packs are mounted (view side, once per game), call update(dt) each frame, read value(name) where the UI needs a text
+class FeedbackScripts {
+public:
+    FeedbackScripts(feedback::Player& player, Api::LogFn log = {});
+    ~FeedbackScripts();
+    void update(f64 dt) { m_runtime.frame(dt); }
+    u32 loaded() const { return m_loaded; }
+    Runtime& runtime() { return m_runtime; }
+    std::string value(const std::string& name) const;
+
+private:
+    feedback::Player& m_player;
+    Runtime m_runtime;
+    u32 m_loaded = 0;
+};
+
 } // namespace mealkit::script

@@ -6,9 +6,17 @@
 
 #if MEALKIT_TEST_SCRIPT
 #include "mealkit/script/Script.h"
+#if MEALKIT_TEST_UI
+#include "mealkit/core/Reflect.h"
+#include "mealkit/script/Feedback.h"
+#include "mealkit/platform/Pack.h"
+#include "mealkit/platform/Paths.h"
+#endif
 
 #include <string>
 #include <vector>
+
+using namespace mealkit;
 
 namespace {
 
@@ -20,6 +28,9 @@ const unsigned char k_spin[] = {0,97,115,109,1,0,0,0,1,5,1,96,1,127,0,3,2,1,0,4,
 
 // bad: imports env.fopen, which the sandbox does not provide
 const unsigned char k_bad[] = {0,97,115,109,1,0,0,0,1,9,2,96,1,127,1,127,96,0,0,2,13,1,3,101,110,118,5,102,111,112,101,110,0,0,3,2,1,1,4,5,1,112,1,1,1,5,3,1,0,1,7,20,2,6,109,101,109,111,114,121,2,0,7,109,107,95,105,110,105,116,0,1,10,13,1,11,0,65,0,16,128,128,128,128,0,26,11,0,37,4,110,97,109,101,0,9,8,98,97,100,46,119,97,115,109,1,19,2,0,10,104,111,115,116,95,102,111,112,101,110,1,4,105,110,105,116,0,38,9,112,114,111,100,117,99,101,114,115,1,12,112,114,111,99,101,115,115,101,100,45,98,121,1,5,99,108,97,110,103,6,50,51,46,49,46,55,0,148,1,15,116,97,114,103,101,116,95,102,101,97,116,117,114,101,115,8,43,11,98,117,108,107,45,109,101,109,111,114,121,43,15,98,117,108,107,45,109,101,109,111,114,121,45,111,112,116,43,22,99,97,108,108,45,105,110,100,105,114,101,99,116,45,111,118,101,114,108,111,110,103,43,10,109,117,108,116,105,118,97,108,117,101,43,15,109,117,116,97,98,108,101,45,103,108,111,98,97,108,115,43,19,110,111,110,116,114,97,112,112,105,110,103,45,102,112,116,111,105,110,116,43,15,114,101,102,101,114,101,110,99,101,45,116,121,112,101,115,43,8,115,105,103,110,45,101,120,116};
+
+// grow: mk_on_frame tries memory.grow by 100 pages and stores "denied" or "granted"
+const unsigned char k_grow[] = {0,97,115,109,1,0,0,0,1,12,2,96,4,127,127,127,127,0,96,1,127,0,2,16,1,2,109,107,9,115,101,116,95,118,97,108,117,101,0,0,3,2,1,1,4,5,1,112,1,1,1,5,3,1,0,1,7,24,2,6,109,101,109,111,114,121,2,0,11,109,107,95,111,110,95,102,114,97,109,101,0,1,10,57,1,55,1,1,127,65,128,160,128,128,0,65,4,65,141,160,128,128,0,65,133,160,128,128,0,65,228,0,64,0,65,127,70,27,34,1,65,6,65,7,32,1,45,0,0,65,228,0,70,27,16,128,128,128,128,0,11,11,27,1,0,65,128,32,11,20,103,114,111,119,0,103,114,97,110,116,101,100,0,100,101,110,105,101,100,0,0,56,4,110,97,109,101,0,10,9,103,114,111,119,46,119,97,115,109,1,25,2,0,12,109,107,95,115,101,116,95,118,97,108,117,101,1,8,111,110,95,102,114,97,109,101,9,10,1,0,7,46,114,111,100,97,116,97,0,38,9,112,114,111,100,117,99,101,114,115,1,12,112,114,111,99,101,115,115,101,100,45,98,121,1,5,99,108,97,110,103,6,50,51,46,49,46,55,0,148,1,15,116,97,114,103,101,116,95,102,101,97,116,117,114,101,115,8,43,11,98,117,108,107,45,109,101,109,111,114,121,43,15,98,117,108,107,45,109,101,109,111,114,121,45,111,112,116,43,22,99,97,108,108,45,105,110,100,105,114,101,99,116,45,111,118,101,114,108,111,110,103,43,10,109,117,108,116,105,118,97,108,117,101,43,15,109,117,116,97,98,108,101,45,103,108,111,98,97,108,115,43,19,110,111,110,116,114,97,112,112,105,110,103,45,102,112,116,111,105,110,116,43,15,114,101,102,101,114,101,110,99,101,45,116,121,112,101,115,43,8,115,105,103,110,45,101,120,116};
 
 struct Seen {
     std::vector<std::string> logs, feedback;
@@ -78,6 +89,73 @@ TEST_CASE(script, sandbox) {
     rt.feedback("Hit");
     TEST_CHECK(seen.feedback.size() == 1);
 }
+
+TEST_CASE(script, memory_limit) { // memory.grow past Limits::memoryPages is refused, not granted
+    Seen seen;
+    mealkit::script::Runtime rt(apiFor(seen));
+    std::string error;
+    TEST_CHECK(rt.load("grow", k_grow, sizeof k_grow, error));
+    rt.frame(0.016);
+    TEST_CHECK(rt.values().count("grow") == 1 && rt.values().at("grow") == "denied");
+}
+
+#if MEALKIT_TEST_UI
+MEALKIT_ENUM(ScriptTestKind, u8, Hit, Other);
+MEALKIT_STRUCT(ScriptTestEvent) {
+    MEALKIT_FIELD(ScriptTestKind, kind, ScriptTestKind::Hit, "kind");
+};
+
+TEST_CASE(script, hears_feedback_events) { // a tick event reaches the script through the feedback player's listener
+    mealkit::feedback::Player player;
+    Seen seen;
+    mealkit::script::Api api = mealkit::script::feedbackApi(player);
+    api.log = [&seen](std::string_view t) { seen.logs.emplace_back(t); };
+    mealkit::script::Runtime rt(api);
+    mealkit::script::listenTo(player, rt);
+    std::string error;
+    TEST_CHECK(rt.load("good", k_good, sizeof k_good, error));
+    ScriptTestEvent e;
+    e.kind = ScriptTestKind::Other;
+    player.trigger(e, 0);
+    TEST_CHECK(rt.values().count("last") == 1 && rt.values().at("last") == "Other");
+    e.kind = ScriptTestKind::Hit; // the script asks for reaction "Hit.echo"; the table has none, so nothing plays and nothing breaks
+    player.trigger(e, 0);
+    TEST_CHECK(rt.values().at("last") == "Hit" && rt.scripts()[0].running);
+}
+
+TEST_CASE(script, scripts_from_game_and_mod_packs) { // assets/scripts/*.wasm of the game pack and of a mod pack (mounted under assets/ only) both load
+    const std::string dir = executableDirectory() + "/test_script_packs";
+    createDirectories(dir);
+    const std::string good(reinterpret_cast<const char*>(k_good), sizeof k_good), spin(reinterpret_cast<const char*>(k_spin), sizeof k_spin);
+    std::string error;
+    PackWriter g, m;
+    g.add("assets/scripts/a_game.wasm", good);
+    g.add("mealkit.project", "name x");
+    m.add("assets/scripts/b_mod.wasm", spin);
+    m.add("assets/scripts/broken.wasm", "not wasm");
+    m.add("scripts/outside.wasm", good); // not under assets/: a mod can't add it
+    TEST_CHECK(g.write(dir + "/game.pak", error) && m.write(dir + "/mod.pak", error));
+    TEST_CHECK(mountPack(dir + "/game.pak", error) && mountPack(dir + "/mod.pak", error, "assets/"));
+    {
+        mealkit::feedback::Player player;
+        Seen seen;
+        mealkit::script::FeedbackScripts scripts(player, [&seen](std::string_view t) { seen.logs.emplace_back(t); });
+        TEST_CHECK(scripts.loaded() == 2); // a_game and b_mod; broken.wasm is logged and skipped
+        const auto info = scripts.runtime().scripts();
+        TEST_CHECK(info.size() == 2 && info[0].name == "a_game.wasm" && info[1].name == "b_mod.wasm");
+        scripts.update(0.016); // b_mod spins past its budget and stops, a_game keeps running
+        TEST_CHECK(scripts.runtime().scripts()[0].running && !scripts.runtime().scripts()[1].running);
+        ScriptTestEvent e;
+        e.kind = ScriptTestKind::Other;
+        player.trigger(e, 0);
+        TEST_CHECK(scripts.value("last") == "Other" && scripts.value("nothing").empty());
+    }
+    ScriptTestEvent after; // the listener left with the helper: the player still works
+    mealkit::feedback::Player lone;
+    lone.trigger(after, 0);
+    unmountPacks();
+}
+#endif
 
 TEST_CASE(script, runtimes_come_and_go) {
     for (int i = 0; i < 3; ++i) { // the global WAMR runtime starts with the first Runtime and ends with the last
